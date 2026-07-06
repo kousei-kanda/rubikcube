@@ -1,3 +1,5 @@
+# 1:白 2:赤 3:青 4:橙 5:緑 6:黄 (INITIAL_ARRANGEMENT の文字と対応)
+#クリックによる色変化の削除，UIの変更
 from direct.showbase.ShowBase import ShowBase
 from direct.showbase.Loader import Loader
 from direct.gui.OnscreenText import OnscreenText
@@ -20,6 +22,43 @@ def main():
     app.run()
 
 ################################################################################
+# 配色 (UI 用)
+################################################################################
+UI_BG_COLOR       = (0.09, 0.10, 0.13, 1.0)   # 全体の背景
+UI_PANEL_BG_COLOR = (0.16, 0.17, 0.21, 1.0)   # パネルを囲む背景フレーム
+UI_TEXT_COLOR     = (0.92, 0.93, 0.95, 1.0)
+UI_ACCENT_COLOR   = (0.98, 0.80, 0.20, 1.0)   # 見出し等のアクセントカラー
+
+BUTTON_STYLE_PRIMARY   = {"frameColor": (0.20, 0.60, 0.35, 1.0), "text_fg": (1, 1, 1, 1)}
+BUTTON_STYLE_DANGER    = {"frameColor": (0.65, 0.22, 0.22, 1.0), "text_fg": (1, 1, 1, 1)}
+BUTTON_STYLE_SECONDARY = {"frameColor": (0.25, 0.35, 0.55, 1.0), "text_fg": (1, 1, 1, 1)}
+BUTTON_STYLE_NEUTRAL   = {"frameColor": (0.30, 0.30, 0.34, 1.0), "text_fg": (0.9, 0.9, 0.9, 1)}
+
+PANEL_HOVER_COLOR    = (0.45, 0.45, 0.50, 1.0)
+PANEL_SELECT_COLOR   = (0.98, 0.80, 0.20, 1.0)
+PANEL_NEUTRAL_COLOR  = (0.05, 0.05, 0.07, 1.0)
+
+
+def make_button(parent, x, y, text, cmd, style, scale=34, text_scale=1.0, extra=None):
+    """pixel2d 系ノードの子として、ピクセル座標でボタンを作るヘルパー。
+    (x, y) は画面左上を原点としたピクセル座標 (右方向, 下方向が正)。"""
+    kwargs = dict(style)
+    b = DirectButton(
+        parent=parent,
+        text=text,
+        text_scale=text_scale,
+        scale=scale,
+        pos=(x, 0, -y),
+        relief=DGG.RAISED,
+        borderWidth=(0.15, 0.15),
+        pad=(0.6, 0.4),
+        command=cmd,
+        **kwargs,
+    )
+    return b
+
+
+################################################################################
 # RubikCubeSolverGUI - アプリケーション全体
 ################################################################################
 class RubikCubeSolverGUI(ShowBase):
@@ -29,7 +68,7 @@ class RubikCubeSolverGUI(ShowBase):
         self.disableMouse()
         self.camera.setPos(-5, -10, 10)
         self.camera.lookAt(0, 0, 0)
-        self.setBackgroundColor(0, 0, 0)
+        self.setBackgroundColor(*UI_BG_COLOR)
         # ルービックキューブ入力用画面
         self.input_screen = RubikCubeSolverGUI_InputScreen(self)
         self.input_screen.commands["solve"] = self.start_solving
@@ -45,7 +84,10 @@ class RubikCubeSolverGUI(ShowBase):
 
         # 入力がおかしいなどの理由で解がない場合
         if solution is None:
+            self.input_screen.show_message("解が見つかりませんでした。配置を確認してください。", error=True)
             return
+
+        self.input_screen.show_message("")
 
         # アニメーション用画面に解を渡し, 画面の見た目を遷移させる
         self.animation_screen.solution = solution
@@ -69,31 +111,102 @@ class RubikCubeSolverGUI(ShowBase):
 # RubikCubeSolverGUI_InputScreen - ルービックキューブの色配置を入力する画面
 ################################################################################
 class RubikCubeSolverGUI_InputScreen:
+    # パネル全体 (12列 x 9行) を画面のどこに置くか (通常表示時)
+    PANEL_ORIGIN_X = 60
+    PANEL_ORIGIN_Y = 110
+    PANEL_WIDTH    = 100
+    PANEL_BORDER   = 24
+
+    # 最小化時 (Solve 後, アニメーション画面と同時表示するとき) の配置
+    # 3D モデルと重ならないよう, 左上の隅にできるだけ小さくまとめる
+    PANEL_ORIGIN_X_MIN = 45
+    PANEL_ORIGIN_Y_MIN = 195
+    PANEL_WIDTH_MIN     = 42
+
     def __init__(self, showbase):
+        # ボタンなどは, すべての以下のノードの子として作られる
+        self.gui_root = showbase.pixel2d.attachNewNode(PandaNode("input_screen_gui_root"))
+
+        # --- タイトル ---
+        self.title_text = OnscreenText(
+            text="Rubik's Cube Solver",
+            parent=self.gui_root,
+            pos=(self.PANEL_ORIGIN_X, -70),
+            align=TextNode.ALeft,
+            scale=42,
+            fg=UI_ACCENT_COLOR,
+            shadow=(0, 0, 0, 0.6),
+        )
+
+        # --- 色パネル (展開図) を囲む背景フレーム ---
         self.panels = InputPanels(showbase.pixel2d)
-        self.panels.setPos(50, 0, -50)
-        self.panels.set_panel_width(100)
+        self.panels.setPos(self.PANEL_ORIGIN_X, 0, -self.PANEL_ORIGIN_Y)
+        self.panels.set_panel_width(self.PANEL_WIDTH)
+
+        panel_area_w = 12 * self.PANEL_WIDTH
+        panel_area_h = 9 * self.PANEL_WIDTH
+        self.panel_backdrop = DirectFrame(
+            parent=showbase.pixel2d,
+            frameColor=UI_PANEL_BG_COLOR,
+            frameSize=(-self.PANEL_BORDER, panel_area_w + self.PANEL_BORDER,
+                       -panel_area_h - self.PANEL_BORDER, self.PANEL_BORDER),
+            pos=(self.PANEL_ORIGIN_X, 0, -self.PANEL_ORIGIN_Y),
+        )
+        self.panel_backdrop.setBin("background", 0)
+        self.panels.reparentTo(showbase.pixel2d)
+
+        # --- メッセージ欄 (エラー表示など): タイトル直下の空きスペースに配置 ---
+        self.message_text = OnscreenText(
+            text="",
+            parent=self.gui_root,
+            pos=(self.PANEL_ORIGIN_X, -108),
+            align=TextNode.ALeft,
+            scale=22,
+            fg=(0.90, 0.35, 0.35, 1.0),
+        )
+
         # ボタンが押されたときに呼び出される関数を入れておくもの
         # 一部は RubikCubeSolverGUI.__init__ で設定される
         self.commands = {}
-        # ボタンなどは, すべての以下のノードの子として作られる
-        self.gui_root = showbase.pixel2d.attachNewNode(PandaNode(""))
-        # ボタンとか作る
-        BUTTONS = [ # x, y, title, command, extra arguments
-            [   0,  100, "Solve",    "solve",   None],
-            [ 800,  100, "Help",     "help",    None],
-            [1600,  100, "Quit",     "quit",    None],
-            [   0,  400, "Sample 1", "sample1", None],
-            [ 800,  400, "Sample 2", "sample2", None],
-            [1600,  400, "Sample 3", "sample3", None]]
-        for x, y, title, cmd, callback in BUTTONS:
-            # パラメータの与え方は適当なので, あとできちんとする
-            b = DirectButton(text = title, scale=0.07,
-                             pos = (x/2048, 0, -y/1536),
-                             command=self.on_button_click,
-                             extraArgs = [cmd])
-            b.wrtReparentTo(self.gui_root)
-            self.commands[cmd] = callback
+
+        # --- 右側: 主要操作ボタン (Solve を大きく強調) ---
+        right_x = self.PANEL_ORIGIN_X + panel_area_w + 2 * self.PANEL_BORDER + 140
+        self.solve_button = make_button(
+            self.gui_root, right_x, self.PANEL_ORIGIN_Y + 60, "Solve",
+            functools.partial(self.on_button_click, "solve"),
+            BUTTON_STYLE_PRIMARY, scale=48, text_scale=1.05,
+        )
+        self.help_button = make_button(
+            self.gui_root, right_x, self.PANEL_ORIGIN_Y + 160, "Help",
+            functools.partial(self.on_button_click, "help"),
+            BUTTON_STYLE_SECONDARY, scale=34,
+        )
+        self.quit_button = make_button(
+            self.gui_root, right_x, self.PANEL_ORIGIN_Y + 240, "Quit",
+            functools.partial(self.on_button_click, "quit"),
+            BUTTON_STYLE_DANGER, scale=34,
+        )
+
+        # --- 右側: サンプル読み込みボタン (Quit の下に縦に並べる) ---
+        sample_labels = ["Sample 1", "Sample 2", "Sample 3"]
+        sample_cmds = ["sample1", "sample2", "sample3"]
+        sample_start_y = self.PANEL_ORIGIN_Y + 240 + 110
+        sample_spacing = 90
+        self.sample_buttons = []
+        for i, (label, cmd) in enumerate(zip(sample_labels, sample_cmds)):
+            b = make_button(
+                self.gui_root, right_x, sample_start_y + i * sample_spacing, label,
+                functools.partial(self.on_button_click, cmd),
+                BUTTON_STYLE_NEUTRAL, scale=28,
+            )
+            self.sample_buttons.append(b)
+
+        self.commands["solve"] = None
+        self.commands["help"] = None
+        self.commands["quit"] = None
+        self.commands["sample1"] = None
+        self.commands["sample2"] = None
+        self.commands["sample3"] = None
 
     # ボタンが押されたときの処理
     # self.commands に対応する処理が存在していれば, それを実行する
@@ -110,22 +223,36 @@ class RubikCubeSolverGUI_InputScreen:
     def set_color(self, colors):
         return self.panels.set_panels_colors(colors)
 
+    # エラーなどのメッセージ表示
+    def show_message(self, text, error=True):
+        self.message_text.setText(text)
+        self.message_text.setFg((0.90, 0.35, 0.35, 1.0) if error else (0.4, 0.85, 0.5, 1.0))
+
     # 表示・非表示・最小化など
     def show(self):
-        self.panels.set_panel_width(100)
+        self.panels.setPos(self.PANEL_ORIGIN_X, 0, -self.PANEL_ORIGIN_Y)
+        self.panels.set_panel_width(self.PANEL_WIDTH)
         self.panels.show()
+        self.panel_backdrop.show()
         self.gui_root.show()
     def hide(self):
         self.panels.hide()
+        self.panel_backdrop.hide()
         self.gui_root.hide()
     def minimize(self):
-        self.panels.set_panel_width(50)
+        # 3D モデル表示中は, 展開図を左上の隅に小さくまとめて表示する
+        # (もとの位置のまま幅だけ縮めると 3D モデルとの間隔が詰まりすぎるため,
+        #  位置ごと左上に寄せて余白を確保する)
+        self.panels.setPos(self.PANEL_ORIGIN_X_MIN, 0, -self.PANEL_ORIGIN_Y_MIN)
+        self.panels.set_panel_width(self.PANEL_WIDTH_MIN)
         self.panels.disable()
+        self.panel_backdrop.hide()
         self.gui_root.hide()
-        pass
     def maximize(self):
-        self.panels.set_panel_width(100)
+        self.panels.setPos(self.PANEL_ORIGIN_X, 0, -self.PANEL_ORIGIN_Y)
+        self.panels.set_panel_width(self.PANEL_WIDTH)
         self.panels.enable()
+        self.panel_backdrop.show()
         self.gui_root.show()
 
 # RubikCubeInputPanels の初期配置
@@ -151,6 +278,8 @@ class InputPanels(DirectFrame):
         DirectFrame.__init__(self, parent)
         # パネルの幅 (in pixels)
         self.panel_width = 100
+        # パネルの間隔 (パネルどうしの隙間, in pixels)
+        self.panel_gap = 3
         # 初期配置をもとにして, 入力用のパネルを作ります
         self.panel_holder = [[None for _ in range(12)] for _ in range(9)]
         for i, j in product(range(9), range(12)):
@@ -174,43 +303,48 @@ class InputPanels(DirectFrame):
         self.accept("arrow_right", self.move_cursor_r)
         self.accept("arrow_down",  self.move_cursor_d)
         self.accept("arrow_left",  self.move_cursor_l)
-        # 色名に対応するキー入力により, 選択中のパネルの色を変更する
-        for c in ['w', 'r', 'b', 'o', 'g', 'y']:
-            self.accept(c, self.change_color, [[c]])
+        # 色の変更は数字キー (1〜6) とクリックのみに限定し, 誤入力を防ぐ
+        # 1:白 2:赤 3:青 4:橙 5:緑 6:黄 (INITIAL_ARRANGEMENT の文字と対応)
+        self.COLOR_KEYS = ['w', 'r', 'b', 'o', 'g', 'y']
+        for i, c in enumerate(self.COLOR_KEYS):
+            self.accept(str(i + 1), self.change_color, [[c]])
+        # 起動時点のカーソル位置を見た目にも反映する
+        init_panel = self.panel_holder[self.cursor[0]][self.cursor[1]]
+        if init_panel is not None:
+            init_panel.select()
 
     # 入力用のパネルを作る
     def _create_panel(self, i, j, c):
         p = self.Panel(self)
-        p.setPos(j * self.panel_width, 0, -i * self.panel_width)
         p.set_panel_color(c)
         p.fore.bind(DGG.B1RELEASE, self.panel_mouse_click, [[p, i, j]])
         p.fore.bind(DGG.ENTER, self.panel_mouse_enter, [[p, i, j]])
         p.fore.bind(DGG.EXIT, self.panel_mouse_leave, [[p, i, j]])
         return p
 
-    # パネルのサイズを変更する
+    # パネルのサイズを変更する (パネル間に少し隙間を空けて見やすくする)
     def get_panel_width(self): return self.panel_width
     def set_panel_width(self, width):
         self.panel_width = width
+        gap = max(1, int(width * 0.03))
+        self.panel_gap = gap
         for i, j in product(range(9), range(12)):
             p = self.panel_holder[i][j]
             if p is None: continue
-            p.set_panel_width(width)
+            p.set_panel_width(width, gap)
             p.setPos(j * width, 0, -i * width)
 
-    # パネルがクリックされたとき
+    # パネルがクリックされたとき (色の変更はしない: 選択のみ)
     def panel_mouse_click(self, extra_args, mouse_pos):
         panel = extra_args[0]
         self.cursor = (extra_args[1], extra_args[2])
         if self.control_down:
             panel.select()
         else:
-            # パネルが複数枚選択されている場合は選択を解除する
-            # そうでない場合はクリックされたパネルの色を変える
-            selected_panels = self.get_selected_panels()
-            for p in selected_panels: p.unselect()
+            # Ctrl を押していない通常クリックでは, 他の選択を解除して
+            # クリックしたパネル 1 枚だけを選択状態にする
+            self.unselect_all()
             panel.select()
-            if len(selected_panels) <= 1: panel.rotate_color()
 
     def get_selected_panels(self):
         return list(filter(lambda p: p.selected, self.panels))
@@ -290,9 +424,10 @@ class InputPanels(DirectFrame):
             self.fore = DirectFrame(state=DGG.NORMAL, parent=self)
             self.color_id = FACE_COLOR_ID_BLACK
             self.selected = False
-            self.set_panel_width(parent.panel_width)
+            self.hovered = False
+            self.set_panel_width(parent.panel_width, getattr(parent, "panel_gap", 3))
             self.fore["frameColor"] = FACE_COLORS[FACE_COLOR_ID_WHITE]
-            self.unselect()
+            self._refresh_border()
 
         # パネルの色を取得あるいは設定する
         def get_panel_color(self):
@@ -301,11 +436,11 @@ class InputPanels(DirectFrame):
             self.color_id = color_id
             self.fore["frameColor"] = FACE_COLORS[color_id]
 
-        # パネルの幅を設定する
-        def set_panel_width(self, w):
-            b = w * 0.05
-            self.back["frameSize"] = (0, w, -w, 0)
-            self.fore["frameSize"] = (b, w - b, - w + b, -b)
+        # パネルの幅を設定する (gap 分だけ隙間を空けて, パネルどうしを区別しやすくする)
+        def set_panel_width(self, w, gap=3):
+            b = max(w * 0.05, 2)
+            self.back["frameSize"] = (0, w - gap, -w + gap, 0)
+            self.fore["frameSize"] = (b, w - gap - b, -w + gap + b, -b)
 
         # 色をローテーションする
         def rotate_color(self):
@@ -315,23 +450,33 @@ class InputPanels(DirectFrame):
                 self.set_panel_color(1)
 
         # パネルを選択する
-        # とりあえずパネルの縁の色を変えているが, もっとかっこよくしたい
         def select(self):
             self.selected = True
-            self.back["frameColor"] = (1.0, 0.5, 0.5, 1.0)
+            self._refresh_border()
 
         # パネルを選択されていない状態にする
         def unselect(self):
             self.selected = False
-            self.back["frameColor"] = (0.0, 0.0, 0.0, 1.0)
+            self._refresh_border()
+
+        # 枠の色を選択状態・ホバー状態に応じて更新する
+        def _refresh_border(self):
+            if self.selected:
+                self.back["frameColor"] = PANEL_SELECT_COLOR
+            elif self.hovered:
+                self.back["frameColor"] = PANEL_HOVER_COLOR
+            else:
+                self.back["frameColor"] = PANEL_NEUTRAL_COLOR
 
         # マウスがパネルの上に侵入したときに呼ばれる
-        # かっこいい色にする処理を書いてください
-        def on_mouse_enter(self): pass
+        def on_mouse_enter(self):
+            self.hovered = True
+            self._refresh_border()
 
         # マウスがパネルから出て行ったときに呼ばれる
-        # かっこいい色から元に戻しておいてください
-        def on_mouse_leave(self): pass
+        def on_mouse_leave(self):
+            self.hovered = False
+            self._refresh_border()
 
 ################################################################################
 # RubikCubeSolverGUI_InputScreen - ルービックキューブ解法のアニメーション画面
@@ -351,25 +496,35 @@ class RubikCubeSolverGUI_AnimationScreen:
         # ボタンの一覧
         self.buttons = {}
         # GUI の部品は, すべての以下のノードの子として作られる
-        self.gui_root = showbase.pixel2d.attachNewNode(PandaNode(""))
+        self.gui_root = showbase.pixel2d.attachNewNode(PandaNode("animation_screen_gui_root"))
         self.gui_root.hide()
-        # ボタンとか作る
-        BUTTONS = [
-            [ 500, 800, "<<",   "prev cont",  self.command_prev_cont],
-            [ 700, 800, "<",    "prev",       self.command_prev],
-            [1100, 800, "stop", "stop",       self.command_stop],
-            [1500, 800, ">",    "next",       self.command_next],
-            [1700, 800, ">>",   "next cont",  self.command_next_cont],
-            [-900, 800, "back", "back",       None]]
-        for x, y, title, cmd, callback in BUTTONS:
-            # パラメータの与え方は適当なので, あとできちんとする
-            b = DirectButton(text = title, scale=0.07,
-                             pos = (x/2048, 0, -y/1536),
-                             command=self.on_button_click,
-                             extraArgs = [cmd])
+
+        # 中央: 再生コントロール (<<, <, stop, >, >>) をひとまとまりに配置
+        center_x = 960
+        control_y = 950
+        control_specs = [
+            (-260, "<<",   "prev cont", BUTTON_STYLE_SECONDARY, self.command_prev_cont),
+            (-130, "<",    "prev",      BUTTON_STYLE_NEUTRAL,   self.command_prev),
+            (   0, "Stop", "stop",      BUTTON_STYLE_DANGER,    self.command_stop),
+            ( 130, ">",    "next",      BUTTON_STYLE_NEUTRAL,   self.command_next),
+            ( 260, ">>",   "next cont", BUTTON_STYLE_SECONDARY, self.command_next_cont),
+        ]
+        for dx, title, cmd, style, callback in control_specs:
+            b = make_button(
+                self.gui_root, center_x + dx, control_y, title,
+                callback, style, scale=32,
+            )
             self.buttons[cmd] = b
-            b.wrtReparentTo(self.gui_root)
             self.commands[cmd] = callback
+
+        # 左上: 戻るボタン
+        back_button = make_button(
+            self.gui_root, 60, 60, "< Back",
+            functools.partial(self.on_button_click, "back"),
+            BUTTON_STYLE_SECONDARY, scale=30,
+        )
+        self.buttons["back"] = back_button
+        self.commands["back"] = None
 
     def on_button_click(self, cmd):
         callback = self.commands[cmd]
