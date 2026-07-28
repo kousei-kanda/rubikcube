@@ -1,5 +1,6 @@
 # 1:白 2:赤 3:青 4:橙 5:緑 6:黄 (INITIAL_ARRANGEMENT の文字と対応)
-#クリックによる色変化の削除，help・quitボタンの削除，サンプルの追加，
+#クリックによる色変化の削除，UIの変更
+import math
 from direct.showbase.ShowBase import ShowBase
 from direct.showbase.Loader import Loader
 from direct.gui.OnscreenText import OnscreenText
@@ -19,14 +20,14 @@ from rubik_cube_solver import *
 # 面の並びは U,R,F,D,L,B (RubikCubeSolver / kociemba の面順と同じ)。
 # Sample 2, 3 は pycuber でランダムスクランブルを行い, kociemba.solve() で
 # 実際に解けることを確認済みの配置 (別途検証スクリプトで生成)。
+# Sample 1 はもともと main() にあった数字表記
+# ("646455232644525515565261221154233124261343363313614614") を,
+# 1:白 2:赤 3:青 4:橙 5:緑 6:黄 の対応表で文字に変換したもの。
 ################################################################################
 SAMPLE_ARRANGEMENTS = {
-    # 完成形 (揃った状態)
     "sample1": "YOYOGGRBRYOOGRGGWGGYGRYWRRWWGORBBWRORYWBOBBYBBWBYWOYWO",
-    # ランダムスクランブル A (検証済み: 解が存在する)
     "sample2": "BOYGWOYYOYGBGBBROBGRBBRYOBWWOGWYWYWORRRYGRGGGRYWWOBWRO",
-    # ランダムスクランブル B (検証済み: 解が存在する)
-    "sample3": "YGRWWBWWYGOWYBWYRBOORBRGBRGOGOYYYOWWRBBBGYGOYGOBGORRRW",
+    "sample3": "YGRWWBWWYGOWYBWYRBOORBRGBRGOGOYGOYYYOWWRBBBGYGOYGOBGORRRW",
 }
 
 def main():
@@ -78,14 +79,18 @@ def make_button(parent, x, y, text, cmd, style, scale=34, text_scale=1.0, extra=
 # RubikCubeSolverGUI - アプリケーション全体
 ################################################################################
 class RubikCubeSolverGUI(ShowBase):
+    # カメラの初期位置 (x, y) と高さ (z)。 見た目の向きを変えるときは,
+    # この (x, y) を原点まわりに 90 度刻みで回転させる
+    CAMERA_BASE_XY = (-5, -10)
+    CAMERA_HEIGHT  = 10
+
     def __init__(self):
         ShowBase.__init__(self)
         # 全体的な設定
         self.disableMouse()
-        self.camera.setPos(-5, -10, 10)
-        #self.camera.setPos(10, -5, 10)
-        self.camera.lookAt(0, 0, 0)
-        #self.camera.lookAt(0, 0, 0)
+        # 視点の回転角 (0, 90, 180, 270 度の4方向)
+        self._view_angle_deg = 0
+        self._apply_camera_view()
         self.setBackgroundColor(*UI_BG_COLOR)
         # ルービックキューブ入力用画面
         self.input_screen = RubikCubeSolverGUI_InputScreen(self)
@@ -94,6 +99,27 @@ class RubikCubeSolverGUI(ShowBase):
         self.animation_screen = RubikCubeSolverGUI_AnimationScreen(self)
         self.animation_screen.commands["back"] = self.quit_animation_screen
         self.animation_screen.commands["move end"] = self.callback_move_end
+        self.animation_screen.commands["view_left"] = self.rotate_view_left
+        self.animation_screen.commands["view_right"] = self.rotate_view_right
+
+    # 現在の視点角度に基づいてカメラの位置を計算し, 原点を注視するように設定する
+    def _apply_camera_view(self):
+        x0, y0 = self.CAMERA_BASE_XY
+        rad = math.radians(self._view_angle_deg)
+        x = x0 * math.cos(rad) - y0 * math.sin(rad)
+        y = x0 * math.sin(rad) + y0 * math.cos(rad)
+        self.camera.setPos(x, y, self.CAMERA_HEIGHT)
+        self.camera.lookAt(0, 0, 0)
+
+    # 視点を右に 90 度回転する (計4方向をぐるっと一周できる)
+    def rotate_view_right(self):
+        self._view_angle_deg = (self._view_angle_deg - 45) % 360
+        self._apply_camera_view()
+
+    # 視点を左に 90 度回転する
+    def rotate_view_left(self):
+        self._view_angle_deg = (self._view_angle_deg + 45) % 360
+        self._apply_camera_view()
 
     def start_solving(self):
         # kociemba library にパネルの配置を渡し, 解いてもらう
@@ -563,6 +589,24 @@ class RubikCubeSolverGUI_AnimationScreen:
         )
         self.buttons["back"] = back_button
         self.commands["back"] = None
+
+        # 3D モデルの左右に視点回転ボタンを配置する (計4方向から見られるようにする)
+        # 実際のカメラ回転処理は RubikCubeSolverGUI 側で行い, ここではコマンド名だけを用意する
+        view_button_y = 760
+        left_view_button = make_button(
+            self.gui_root, 150, view_button_y, "<",
+            functools.partial(self.on_button_click, "view_left"),
+            BUTTON_STYLE_SECONDARY, scale=46,
+        )
+        right_view_button = make_button(
+            self.gui_root, 1770, view_button_y, ">",
+            functools.partial(self.on_button_click, "view_right"),
+            BUTTON_STYLE_SECONDARY, scale=46,
+        )
+        self.buttons["view_left"] = left_view_button
+        self.buttons["view_right"] = right_view_button
+        self.commands["view_left"] = None
+        self.commands["view_right"] = None
 
     def on_button_click(self, cmd):
         callback = self.commands[cmd]
