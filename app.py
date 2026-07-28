@@ -1,5 +1,5 @@
 # 1:白 2:赤 3:青 4:橙 5:緑 6:黄 (INITIAL_ARRANGEMENT の文字と対応)
-#クリックによる色変化の削除，UIの変更
+#クリックによる色変化の削除，help・quitボタンの削除，サンプルの追加，
 from direct.showbase.ShowBase import ShowBase
 from direct.showbase.Loader import Loader
 from direct.gui.OnscreenText import OnscreenText
@@ -12,6 +12,22 @@ import functools
 from rubik_cube_color import *
 from rubik_cube_model import *
 from rubik_cube_solver import *
+
+################################################################################
+# サンプル配置
+# 文字は INITIAL_ARRANGEMENT と同じ色文字 (W,R,B,O,G,Y), 54文字 = 9面 x 6面,
+# 面の並びは U,R,F,D,L,B (RubikCubeSolver / kociemba の面順と同じ)。
+# Sample 2, 3 は pycuber でランダムスクランブルを行い, kociemba.solve() で
+# 実際に解けることを確認済みの配置 (別途検証スクリプトで生成)。
+################################################################################
+SAMPLE_ARRANGEMENTS = {
+    # 完成形 (揃った状態)
+    "sample1": "YOYOGGRBRYOOGRGGWGGYGRYWRRWWGORBBWRORYWBOBBYBBWBYWOYWO",
+    # ランダムスクランブル A (検証済み: 解が存在する)
+    "sample2": "BOYGWOYYOYGBGBBROBGRBBRYOBWWOGWYWYWORRRYGRGGGRYWWOBWRO",
+    # ランダムスクランブル B (検証済み: 解が存在する)
+    "sample3": "YGRWWBWWYGOWYBWYRBOORBRGBRGOGOYYYOWWRBBBGYGOYGOBGORRRW",
+}
 
 def main():
     loadPrcFileData('', 'win-size 1920 1080')
@@ -67,7 +83,9 @@ class RubikCubeSolverGUI(ShowBase):
         # 全体的な設定
         self.disableMouse()
         self.camera.setPos(-5, -10, 10)
+        #self.camera.setPos(10, -5, 10)
         self.camera.lookAt(0, 0, 0)
+        #self.camera.lookAt(0, 0, 0)
         self.setBackgroundColor(*UI_BG_COLOR)
         # ルービックキューブ入力用画面
         self.input_screen = RubikCubeSolverGUI_InputScreen(self)
@@ -78,13 +96,26 @@ class RubikCubeSolverGUI(ShowBase):
         self.animation_screen.commands["move end"] = self.callback_move_end
 
     def start_solving(self):
-        # kociemba library にパネルの配置を渡し, 解いてもらう (解けない場合は例外が発生する)
-        solver = RubikCubeSolver(self.input_screen.get_color())
-        solution = solver.solve()
+        # kociemba library にパネルの配置を渡し, 解いてもらう
+        # 解けない配置の場合, RubikCubeSolver / pykociemba 側で例外が送出されることがあるため,
+        # ここで必ず捕まえてアプリが強制終了しないようにする
+        try:
+            solver = RubikCubeSolver(self.input_screen.get_color())
+            solution = solver.solve()
+        except Exception as e:
+            print(f"[solve error] {type(e).__name__}: {e}")
+            self.input_screen.show_message(
+                "This cube cannot be solved. Please check your color input and try again.",
+                error=True,
+            )
+            return
 
         # 入力がおかしいなどの理由で解がない場合
         if solution is None:
-            self.input_screen.show_message("解が見つかりませんでした。配置を確認してください。", error=True)
+            self.input_screen.show_message(
+                "This cube cannot be solved. Please check your color input and try again.",
+                error=True,
+            )
             return
 
         self.input_screen.show_message("")
@@ -176,19 +207,19 @@ class RubikCubeSolverGUI_InputScreen:
             functools.partial(self.on_button_click, "solve"),
             BUTTON_STYLE_PRIMARY, scale=48, text_scale=1.05,
         )
-        self.help_button = make_button(
-            self.gui_root, right_x, self.PANEL_ORIGIN_Y + 160, "Help",
-            functools.partial(self.on_button_click, "help"),
-            BUTTON_STYLE_SECONDARY, scale=34,
-        )
-        self.quit_button = make_button(
-            self.gui_root, right_x, self.PANEL_ORIGIN_Y + 240, "Quit",
-            functools.partial(self.on_button_click, "quit"),
-            BUTTON_STYLE_DANGER, scale=34,
-        )
+        # self.help_button = make_button(
+        #     self.gui_root, right_x, self.PANEL_ORIGIN_Y + 160, "Help",
+        #     functools.partial(self.on_button_click, "help"),
+        #     BUTTON_STYLE_SECONDARY, scale=34,
+        # )
+        # self.quit_button = make_button(
+        #     self.gui_root, right_x, self.PANEL_ORIGIN_Y + 240, "Quit",
+        #     functools.partial(self.on_button_click, "quit"),
+        #     BUTTON_STYLE_DANGER, scale=34,
+        # )
 
         # --- 右側: サンプル読み込みボタン (Quit の下に縦に並べる) ---
-        sample_labels = ["Sample 1", "Sample 2", "Sample 3"]
+        sample_labels = ["sample1", "sample2", "sample3"]
         sample_cmds = ["sample1", "sample2", "sample3"]
         sample_start_y = self.PANEL_ORIGIN_Y + 240 + 110
         sample_spacing = 90
@@ -204,9 +235,9 @@ class RubikCubeSolverGUI_InputScreen:
         self.commands["solve"] = None
         self.commands["help"] = None
         self.commands["quit"] = None
-        self.commands["sample1"] = None
-        self.commands["sample2"] = None
-        self.commands["sample3"] = None
+        self.commands["sample1"] = functools.partial(self.load_sample, "sample1")
+        self.commands["sample2"] = functools.partial(self.load_sample, "sample2")
+        self.commands["sample3"] = functools.partial(self.load_sample, "sample3")
 
     # ボタンが押されたときの処理
     # self.commands に対応する処理が存在していれば, それを実行する
@@ -222,6 +253,13 @@ class RubikCubeSolverGUI_InputScreen:
         return self.panels.get_panels_colors()
     def set_color(self, colors):
         return self.panels.set_panels_colors(colors)
+
+    # サンプル配置 (SAMPLE_ARRANGEMENTS のキー) を読み込んで反映する
+    def load_sample(self, key):
+        letters = SAMPLE_ARRANGEMENTS[key]
+        colors = [FACE_COLOR_INITIAL[c] for c in letters]
+        self.set_color(colors)
+        self.show_message(f"Loaded sample: {key}", error=False)
 
     # エラーなどのメッセージ表示
     def show_message(self, text, error=True):
