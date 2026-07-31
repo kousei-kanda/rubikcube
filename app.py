@@ -27,7 +27,7 @@ from rubik_cube_solver import *
 SAMPLE_ARRANGEMENTS = {
     "sample1": "YOYOGGRBRYOOGRGGWGGYGRYWRRWWGORBBWRORYWBOBBYBBWBYWOYWO",
     "sample2": "BOYGWOYYOYGBGBBROBGRBBRYOBWWOGWYWYWORRRYGRGGGRYWWOBWRO",
-    "sample3": "YGRWWBWWYGOWYBWYRBOORBRGBRGOGOYGOYYYOWWRBBBGYGOYGOBGORRRW",
+    "reset": "WWWWWWWWWRRRRRRRRRBBBBBBBBBOOOOOOOOOGGGGGGGGGYYYYYYYYY",
 }
 
 def main():
@@ -97,7 +97,7 @@ class RubikCubeSolverGUI(ShowBase):
         self.input_screen.commands["solve"] = self.start_solving
         # ルービックキューブのアニメーション用画面
         self.animation_screen = RubikCubeSolverGUI_AnimationScreen(self)
-        self.animation_screen.commands["back"] = self.quit_animation_screen
+        self.animation_screen.commands["reset"] = self.reset_to_input_screen
         self.animation_screen.commands["move end"] = self.callback_move_end
         self.animation_screen.commands["view_left"] = self.rotate_view_left
         self.animation_screen.commands["view_right"] = self.rotate_view_right
@@ -111,12 +111,12 @@ class RubikCubeSolverGUI(ShowBase):
         self.camera.setPos(x, y, self.CAMERA_HEIGHT)
         self.camera.lookAt(0, 0, 0)
 
-    # 視点を右に 90 度回転する (計4方向をぐるっと一周できる)
+    # 視点を右に回転する (計4方向をぐるっと一周できる)
     def rotate_view_right(self):
         self._view_angle_deg = (self._view_angle_deg - 45) % 360
         self._apply_camera_view()
 
-    # 視点を左に 90 度回転する
+    # 視点を左に回転する
     def rotate_view_left(self):
         self._view_angle_deg = (self._view_angle_deg + 45) % 360
         self._apply_camera_view()
@@ -152,11 +152,25 @@ class RubikCubeSolverGUI(ShowBase):
         self.animation_screen.show()
         self.animation_screen.set_color(self.input_screen.get_color())
 
-    def quit_animation_screen(self):
+    def reset_to_input_screen(self):
+        # 「アニメーション中に Reset した後, もう一度 Solve すると解けない状態になる」
+        # というバグへの対応。原因は主に2つ:
+        #   (1) アニメーション途中で画面を切り替えても continue_animation や
+        #       ボタンの disabled 状態がリセットされず, 次のアニメーション時に
+        #       ボタンが反応しない/暴走する
+        #   (2) 戻るときに「アニメーション画面 (3D モデル) の現在の色」を
+        #       入力画面へコピーしていたため, アニメーション途中の
+        #       (回転しかけで一時的に破綻した) 色がそのまま入力画面に
+        #       転写され, 以後ずっと解けない配置になってしまう
+        # これを避けるため, Reset では:
+        #   - アニメーション関連の状態 (継続フラグ・解・ボタン disabled) を
+        #     すべて初期化する
+        #   - 入力画面の色は上書きしない (Solve を押す前の, 正しい配置のまま保持する)
+        self.animation_screen.continue_animation = 0
+        self.animation_screen.solution = None
+        self.animation_screen.enable_buttons()
         self.animation_screen.hide()
         self.input_screen.maximize()
-        self.input_screen.set_color(self.animation_screen.get_color())
-        pass
 
     def callback_move_end(self):
         # パネルの色の再設定
@@ -245,8 +259,8 @@ class RubikCubeSolverGUI_InputScreen:
         # )
 
         # --- 右側: サンプル読み込みボタン (Quit の下に縦に並べる) ---
-        sample_labels = ["sample1", "sample2", "sample3"]
-        sample_cmds = ["sample1", "sample2", "sample3"]
+        sample_labels = ["sample1", "sample2", "reset"]
+        sample_cmds = ["sample1", "sample2", "reset"]
         sample_start_y = self.PANEL_ORIGIN_Y + 240 + 110
         sample_spacing = 90
         self.sample_buttons = []
@@ -263,7 +277,7 @@ class RubikCubeSolverGUI_InputScreen:
         self.commands["quit"] = None
         self.commands["sample1"] = functools.partial(self.load_sample, "sample1")
         self.commands["sample2"] = functools.partial(self.load_sample, "sample2")
-        self.commands["sample3"] = functools.partial(self.load_sample, "sample3")
+        self.commands["reset"] = functools.partial(self.load_sample, "reset")
 
     # ボタンが押されたときの処理
     # self.commands に対応する処理が存在していれば, それを実行する
@@ -581,14 +595,15 @@ class RubikCubeSolverGUI_AnimationScreen:
             self.buttons[cmd] = b
             self.commands[cmd] = callback
 
-        # 左上: 戻るボタン
-        back_button = make_button(
-            self.gui_root, 60, 60, "< Back",
-            functools.partial(self.on_button_click, "back"),
+        # 左上: リセットボタン (以前は "Back" という名前だったが,
+        # アニメーション状態を初期化する意味を明確にするため "Reset" に変更)
+        reset_button = make_button(
+            self.gui_root, 60, 60, "Reset",
+            functools.partial(self.on_button_click, "reset"),
             BUTTON_STYLE_SECONDARY, scale=30,
         )
-        self.buttons["back"] = back_button
-        self.commands["back"] = None
+        self.buttons["reset"] = reset_button
+        self.commands["reset"] = None
 
         # 3D モデルの左右に視点回転ボタンを配置する (計4方向から見られるようにする)
         # 実際のカメラ回転処理は RubikCubeSolverGUI 側で行い, ここではコマンド名だけを用意する
@@ -614,6 +629,10 @@ class RubikCubeSolverGUI_AnimationScreen:
         else: print("No callback function is set. command =", cmd)
 
     def command_next(self):
+        # Reset 直後など, 解がまだ存在しない状態で押されても
+        # エラーにならないようにガードする
+        if self.solution is None:
+            return
         try:
             m = self.solution.next()
             self.disable_buttons()
@@ -624,6 +643,8 @@ class RubikCubeSolverGUI_AnimationScreen:
             pass
 
     def command_prev(self):
+        if self.solution is None:
+            return
         try:
             m = self.solution.prev()
             self.disable_buttons()
