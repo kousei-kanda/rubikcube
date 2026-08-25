@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ルービックキューブソルバー</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>ルービックキューブソルバー</h1>
+    <p class="subtitle">展開図をクリックして色を入力し、「解く」を押すと最短手順を計算します。</p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1. パレット</h2>
+      <div id="palette" class="palette"></div>
+
+      <h2>2. 展開図</h2>
+      <div id="net" class="net"></div>
+
+      <div class="actions">
+        <button id="btn-reset" class="btn btn-secondary">リセット</button>
+        <button id="btn-sample1" class="btn btn-secondary">サンプル1</button>
+        <button id="btn-sample2" class="btn btn-secondary">サンプル2</button>
+        <button id="btn-solve" class="btn btn-primary">解く</button>
+      </div>
+
+      <div id="message" class="message" role="status"></div>
+    </section>
+
+    <section class="panel">
+      <h2>3. プレビュー</h2>
+      <div id="cube3d" class="cube3d">
+        <div class="face face-u"></div>
+        <div class="face face-f"></div>
+        <div class="face face-r"></div>
+      </div>
+
+      <h2>4. 手順</h2>
+      <div id="solution" class="solution">
+        <p class="hint">「解く」を押すと、ここに手順が表示されます。</p>
+      </div>
+      <div class="playback" id="playback" hidden>
+        <button id="btn-prev" class="btn btn-secondary">◀ 前へ</button>
+        <span id="step-counter" class="step-counter">0 / 0</span>
+        <button id="btn-next" class="btn btn-secondary">次へ ▶</button>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
